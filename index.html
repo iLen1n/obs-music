@@ -145,12 +145,12 @@
     </div>
     <div style="margin-top:18px;padding:12px;background:#0e0e14;border-radius:10px">
       <b>🗂 Лог плейлистов</b><br>
-      <small>Плеер при каждом запуске OBS один раз проверяет плейлисты из настроек и сохраняет их полный список треков с названиями (без ключа YouTube API — только активный плейлист). Если плейлист удалили на YouTube, выгрузите лог и отдайте Claude — он соберёт плейлист заново. Выгружайте через ⚙ в самом источнике (правой кнопкой → «Взаимодействовать»).</small>
+      <small>Плеер при каждом запуске OBS один раз проверяет плейлисты из настроек и сохраняет их полный список треков с названиями, плюс резервные копии за 2 предыдущих дня запуска (без ключа YouTube API — только активный плейлист). Если плейлист удалили на YouTube, выгрузите лог и отдайте Claude — он соберёт плейлист заново. Выгружайте через ⚙ в самом источнике (правой кнопкой → «Взаимодействовать»).</small>
       <div class="btns"><button type="button" id="s-bgcopy">📋 Скопировать лог плейлистов</button><button type="button" id="s-bgdl" style="background:#444">💾 Скачать файл</button></div>
       <p id="s-bginfo" style="margin-bottom:0"></p>
       <textarea id="s-bgtext" readonly style="display:none;margin-top:8px"></textarea>
     </div>
-    <p><small style="opacity:.6">версия 13 · плеер: #obs</small></p>
+    <p><small style="opacity:.6">версия 14 · плеер: #obs</small></p>
     <div id="s-done">
       <p><b>Плеер в OBS:</b> Источник → Браузер, адрес <code>https://ilen1n.github.io/obs-music/#obs</code>, ширина 500, высота 400, включите «Управлять звуком через OBS». Адрес постоянный — менять его не нужно. Всё, что вы сохраните здесь, плеер применит сам через пару секунд.</p>
     </div>
@@ -272,7 +272,7 @@ async function setupMode(embedded) {
   };
 
   // ---- сохранённые плейлисты
-  const bgInfo = out => out.map(x => `«${esc(x.playlist || x.id)}» — ${x.count} треков${x.checked ? ', проверен ' + x.checked.slice(0, 16).replace('T', ' ') : ''}`).join('; ');
+  const bgInfo = out => out.map(x => `«${x.playlist || x.id}» — ${x.count} треков${x.checked ? ', проверен ' + x.checked.slice(0, 16).replace('T', ' ') : ''}${x.backups?.length ? ', резерв: ' + x.backups.map(b => b.checked.slice(5, 10) + ' (' + b.count + ')').join(', ') : ''}`).join('; ');
   $('s-bgcopy').onclick = async () => {
     const { out, text } = exportPlaylists();
     if (!out.length) { $('s-bginfo').innerHTML = '<span class="err">Лог пуст. Откройте это окно через ⚙ в самом источнике плеера в OBS.</span>'; return; }
@@ -1032,15 +1032,22 @@ async function fetchTitle(vid) {
    play — трек начал звучать; pause/resume — пауза; sync — после подвисания; end — доиграл; stop — оборван (скип и т.п.);
    session — плеер запущен заново (предыдущий трек к этому моменту уже не звучит); vol — громкость. */
 /* Лог плейлистов: при запуске плеера (один раз) проверяем каждый плейлист из настроек и сохраняем
-   его актуальный полный список треков с названиями. Нужен, чтобы восстановить плейлист, если его удалили
-   на YouTube. Если плейлист не загрузился (удалён/закрыт), старая запись не трогается. */
+   его актуальный полный список треков с названиями. Плюс резерв: копии за 2 предыдущих дня, когда
+   запускался OBS (если за день было несколько запусков — берётся последний). Если плейлист не загрузился
+   (удалён/закрыт), запись не трогается. */
+const PLLOG_DAYS = 2;
 function recordPlaylist(id, name, ids) {
   if (!id || !ids || !ids.length) return;
   const all = ls.get('plLog', {}) || {};
-  const old = all[id] || {}, titles = {};
+  const old = all[id] || {}, now = isoLocal(Date.now()), day = now.slice(0, 10);
+  let prev = Array.isArray(old.prev) ? old.prev.slice() : [];
+  if (old.ids && old.checked && old.checked.slice(0, 10) !== day)        // вчерашняя (или более ранняя) копия уходит в резерв
+    prev = prev.filter(x => x.checked.slice(0, 10) !== old.checked.slice(0, 10)).concat([{ checked: old.checked, ids: old.ids }]);
+  prev = prev.filter(x => x.checked.slice(0, 10) !== day).slice(-PLLOG_DAYS);
   const logT = {}; ls.get('log', []).forEach(x => { if (x.vid && x.title) logT[x.vid] = (x.author ? x.author + ' — ' : '') + x.title; });
-  ids.forEach(v => { const t = S.plTitles[id]?.[v] || old.titles?.[v] || logT[v]; if (t) titles[v] = t; });
-  all[id] = { name: name || old.name || '', checked: isoLocal(Date.now()), ids, titles };
+  const titles = {};
+  new Set([...ids, ...prev.flatMap(x => x.ids)]).forEach(v => { const t = S.plTitles[id]?.[v] || old.titles?.[v] || logT[v]; if (t) titles[v] = t; });
+  all[id] = { name: name || old.name || '', checked: now, ids, titles, prev };
   ls.set('plLog', all);
 }
 // Один раз при запуске: проверить все плейлисты из настроек (без ключа YouTube API — только активный)
@@ -1059,10 +1066,12 @@ function exportPlaylists() {
     const L = plog[id], B = st[id];
     const order = L?.ids || (B && Array.isArray(B.order) ? B.order : null);
     if (!order || !order.length) continue;
+    const row = v => { const t = L?.titles?.[v] || logT[v]; return t ? { vid: v, title: t } : { vid: v }; };
     out.push({
       playlist: (pls.find(x => x.id === id) || {}).n || L?.name || '', id, url: 'https://music.youtube.com/playlist?list=' + id,
       count: order.length, checked: L?.checked || '',
-      tracks: order.map(v => { const t = L?.titles?.[v] || logT[v]; return t ? { vid: v, title: t } : { vid: v }; }),
+      tracks: order.map(row),
+      backups: (L?.prev || []).slice().reverse().map(x => ({ checked: x.checked, count: x.ids.length, tracks: x.ids.map(row) })),
     });
   }
   return { out, text: JSON.stringify({ app: 'iLen1n obs-music', kind: 'playlist-log', exported: isoLocal(Date.now()), playlists: out }, null, 1) };
