@@ -143,7 +143,14 @@
       <p id="s-loginfo" style="margin-bottom:0"></p>
       <textarea id="s-logtext" readonly style="display:none;margin-top:8px"></textarea>
     </div>
-    <p><small style="opacity:.6">версия 11 · плеер: #obs</small></p>
+    <div style="margin-top:18px;padding:12px;background:#0e0e14;border-radius:10px">
+      <b>🗂 Сохранённые плейлисты</b><br>
+      <small>Плеер хранит полный список треков каждого фонового плейлиста, который он играл. Если плейлист удалили на YouTube, скопируйте список и отдайте Claude — он соберёт плейлист заново. Выгружайте через ⚙ в самом источнике (правой кнопкой → «Взаимодействовать»).</small>
+      <div class="btns"><button type="button" id="s-bgcopy">📋 Скопировать сохранённые плейлисты</button></div>
+      <p id="s-bginfo" style="margin-bottom:0"></p>
+      <textarea id="s-bgtext" readonly style="display:none;margin-top:8px"></textarea>
+    </div>
+    <p><small style="opacity:.6">версия 12 · плеер: #obs</small></p>
     <div id="s-done">
       <p><b>Плеер в OBS:</b> Источник → Браузер, адрес <code>https://ilen1n.github.io/obs-music/#obs</code>, ширина 500, высота 400, включите «Управлять звуком через OBS». Адрес постоянный — менять его не нужно. Всё, что вы сохраните здесь, плеер применит сам через пару секунд.</p>
     </div>
@@ -262,6 +269,23 @@ async function setupMode(embedded) {
     } catch (e) {
       $('s-status').innerHTML = `<span class="err">Ошибка входа: ${esc(e.message)}</span>`;
     } finally { polling = false; }
+  };
+
+  // ---- сохранённые плейлисты
+  $('s-bgcopy').onclick = async () => {
+    const st = ls.get('bgState', {}) || {}, pls = (ls.get('setup', {}).pls) || [];
+    const titles = {}; ls.get('log', []).forEach(e => { if (e.vid && e.title) titles[e.vid] = (e.author ? e.author + ' — ' : '') + e.title; });
+    const out = Object.entries(st).filter(([, v]) => v && Array.isArray(v.order) && v.order.length).map(([id, v]) => ({
+      playlist: (pls.find(x => x.id === id) || {}).n || '', id, count: v.order.length,
+      tracks: v.order.map(vid => titles[vid] ? { vid, title: titles[vid] } : { vid }),
+    }));
+    if (!out.length) { $('s-bginfo').innerHTML = '<span class="err">Сохранённых плейлистов нет. Откройте это окно через ⚙ в самом источнике плеера в OBS.</span>'; return; }
+    const text = JSON.stringify({ app: 'iLen1n obs-music', kind: 'saved-playlists', exported: isoLocal(Date.now()), playlists: out });
+    const ok = await copyText(text);
+    $('s-bgtext').style.display = ok ? 'none' : 'block';
+    if (!ok) { $('s-bgtext').value = text; $('s-bgtext').select(); }
+    $('s-bginfo').innerHTML = (ok ? '<span class="ok">✅ Скопировано. Вставьте в чат с Claude.</span> ' : '<span class="err">Не получилось скопировать автоматически — выделите текст ниже и нажмите Ctrl+C.</span> ')
+      + out.map(x => `«${esc(x.playlist || x.id)}» — ${x.count} треков`).join(', ');
   };
 
   // ---- лог музыки
@@ -501,6 +525,13 @@ function next() {
    или смена плейлиста не начинают круг заново. */
 function setBg(plId, ids) {
   const st = (ls.get('bgState', {}) || {})[plId], fresh = new Set(ids);
+  if (!ids.length) {                                  // плейлист не загрузился (удалён/закрыт) — сохранённую копию не трогаем
+    if (st && Array.isArray(st.order) && st.order.length) {
+      S.bg = st.order.slice(); S.bgPos = Math.min(st.pos || 0, S.bg.length); S.bgId = null;   // играем копию, но не перезаписываем
+      warn(`Плейлист не загрузился с YouTube — играю сохранённую копию (${S.bg.length} треков). Её можно выгрузить в ⚙ → «Сохранённые плейлисты».`, 'bgcopy');
+    } else { S.bg = []; S.bgPos = 0; S.bgId = null; }
+    return;
+  }
   if (st && Array.isArray(st.order)) {
     const pos = Math.min(st.pos || 0, st.order.length);
     const known = new Set(st.order);
