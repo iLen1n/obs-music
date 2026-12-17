@@ -144,13 +144,13 @@
       <textarea id="s-logtext" readonly style="display:none;margin-top:8px"></textarea>
     </div>
     <div style="margin-top:18px;padding:12px;background:#0e0e14;border-radius:10px">
-      <b>🗂 Сохранённые плейлисты</b><br>
-      <small>Плеер хранит полный список треков каждого фонового плейлиста, который он играл. Если плейлист удалили на YouTube, скопируйте список и отдайте Claude — он соберёт плейлист заново. Выгружайте через ⚙ в самом источнике (правой кнопкой → «Взаимодействовать»).</small>
-      <div class="btns"><button type="button" id="s-bgcopy">📋 Скопировать сохранённые плейлисты</button></div>
+      <b>🗂 Лог плейлистов</b><br>
+      <small>Плеер при каждом запуске OBS один раз проверяет плейлисты из настроек и сохраняет их полный список треков с названиями (без ключа YouTube API — только активный плейлист). Если плейлист удалили на YouTube, выгрузите лог и отдайте Claude — он соберёт плейлист заново. Выгружайте через ⚙ в самом источнике (правой кнопкой → «Взаимодействовать»).</small>
+      <div class="btns"><button type="button" id="s-bgcopy">📋 Скопировать лог плейлистов</button><button type="button" id="s-bgdl" style="background:#444">💾 Скачать файл</button></div>
       <p id="s-bginfo" style="margin-bottom:0"></p>
       <textarea id="s-bgtext" readonly style="display:none;margin-top:8px"></textarea>
     </div>
-    <p><small style="opacity:.6">версия 12 · плеер: #obs</small></p>
+    <p><small style="opacity:.6">версия 13 · плеер: #obs</small></p>
     <div id="s-done">
       <p><b>Плеер в OBS:</b> Источник → Браузер, адрес <code>https://ilen1n.github.io/obs-music/#obs</code>, ширина 500, высота 400, включите «Управлять звуком через OBS». Адрес постоянный — менять его не нужно. Всё, что вы сохраните здесь, плеер применит сам через пару секунд.</p>
     </div>
@@ -272,20 +272,23 @@ async function setupMode(embedded) {
   };
 
   // ---- сохранённые плейлисты
+  const bgInfo = out => out.map(x => `«${esc(x.playlist || x.id)}» — ${x.count} треков${x.checked ? ', проверен ' + x.checked.slice(0, 16).replace('T', ' ') : ''}`).join('; ');
   $('s-bgcopy').onclick = async () => {
-    const st = ls.get('bgState', {}) || {}, pls = (ls.get('setup', {}).pls) || [];
-    const titles = {}; ls.get('log', []).forEach(e => { if (e.vid && e.title) titles[e.vid] = (e.author ? e.author + ' — ' : '') + e.title; });
-    const out = Object.entries(st).filter(([, v]) => v && Array.isArray(v.order) && v.order.length).map(([id, v]) => ({
-      playlist: (pls.find(x => x.id === id) || {}).n || '', id, count: v.order.length,
-      tracks: v.order.map(vid => titles[vid] ? { vid, title: titles[vid] } : { vid }),
-    }));
-    if (!out.length) { $('s-bginfo').innerHTML = '<span class="err">Сохранённых плейлистов нет. Откройте это окно через ⚙ в самом источнике плеера в OBS.</span>'; return; }
-    const text = JSON.stringify({ app: 'iLen1n obs-music', kind: 'saved-playlists', exported: isoLocal(Date.now()), playlists: out });
+    const { out, text } = exportPlaylists();
+    if (!out.length) { $('s-bginfo').innerHTML = '<span class="err">Лог пуст. Откройте это окно через ⚙ в самом источнике плеера в OBS.</span>'; return; }
     const ok = await copyText(text);
     $('s-bgtext').style.display = ok ? 'none' : 'block';
     if (!ok) { $('s-bgtext').value = text; $('s-bgtext').select(); }
-    $('s-bginfo').innerHTML = (ok ? '<span class="ok">✅ Скопировано. Вставьте в чат с Claude.</span> ' : '<span class="err">Не получилось скопировать автоматически — выделите текст ниже и нажмите Ctrl+C.</span> ')
-      + out.map(x => `«${esc(x.playlist || x.id)}» — ${x.count} треков`).join(', ');
+    $('s-bginfo').innerHTML = (ok ? '<span class="ok">✅ Скопировано. Вставьте в чат с Claude.</span> ' : '<span class="err">Не получилось скопировать автоматически — выделите текст ниже и нажмите Ctrl+C.</span> ') + esc(bgInfo(out));
+  };
+  $('s-bgdl').onclick = () => {
+    const { out, text } = exportPlaylists();
+    if (!out.length) { $('s-bginfo').innerHTML = '<span class="err">Лог пуст.</span>'; return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = `playlists-log_${isoLocal(Date.now()).slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    $('s-bginfo').innerHTML = '<small>Если файл не скачался (в OBS так бывает), нажмите «Скопировать лог плейлистов».</small> ' + esc(bgInfo(out));
   };
 
   // ---- лог музыки
@@ -438,6 +441,7 @@ const S = {
   advTimer: null,                    // отложенный переход к следующему треку (один на всех)
   errStreak: 0,                      // сколько треков подряд не заиграло — защита от «перелистывания»
   lastSkipAt: 0,                     // скипы чаще раза в 4 с не проходят (второй скип того же трека)
+  plTitles: {},                      // названия треков последних загруженных плейлистов {plId: {vid: 'Автор — Трек'}}
   blocked: ls.get('blocked', []),    // заблокированные треки [{vid, title, by, at}]
   paused: ls.get('paused', {}),      // {orders: bool, skip: bool} — приём заказов / скипа на паузе
   lastCmd: Math.max(0, ...ls.get('cmds', []).map(x => x.id)),   // команды из панели, старые не повторяем
@@ -487,7 +491,10 @@ async function playerMode() {
   } catch (e) { warn(e.message); }
 
   await loadYT();
-  setBg(S.pl?.id, await fetchPlaylistIds(S.pl?.id));
+  const ids0 = await fetchPlaylistIds(S.pl?.id);
+  setBg(S.pl?.id, ids0);
+  if (ids0.length) recordPlaylist(S.pl.id, S.pl.n, ids0);
+  setTimeout(() => snapshotPlaylists().catch(() => {}), 60 * 1000);
   if (!S.bg.length && S.pl) warn(`Не удалось загрузить фоновый плейлист «${S.pl?.n || ''}». Он должен быть «Доступ по ссылке» или открытым.${S.plError ? ' YouTube: ' + S.plError : ''}`);
   S.player = new YT.Player('yt', {
     width: 320, height: 180,
@@ -940,15 +947,20 @@ async function fetchPlaylistIds(list) {
   if (!list) return [];
   if (S.ytKey) {
     try {
-      const ids = []; let page = '';
+      const ids = [], titles = {}; let page = '', ok = true;
       do {
-        const r = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails,status&maxResults=50&playlistId=${encodeURIComponent(list)}&key=${encodeURIComponent(S.ytKey)}${page ? '&pageToken=' + page : ''}`);
+        const r = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails,status&maxResults=50&playlistId=${encodeURIComponent(list)}&key=${encodeURIComponent(S.ytKey)}${page ? '&pageToken=' + page : ''}`);
         const j = await r.json();
-        if (!r.ok) { console.warn('playlist api', j.error?.message); S.plError = j.error?.message || ''; break; }
-        (j.items || []).forEach(it => { if (it.status?.privacyStatus !== 'private') ids.push(it.contentDetails.videoId); });
+        if (!r.ok) { console.warn('playlist api', j.error?.message); S.plError = j.error?.message || ''; ok = false; break; }
+        (j.items || []).forEach(it => {
+          if (it.status?.privacyStatus === 'private') return;
+          const v = it.contentDetails.videoId; ids.push(v);
+          const t = it.snippet?.title, a = (it.snippet?.videoOwnerChannelTitle || '').replace(/ - Topic$/, '');
+          if (t && t !== 'Deleted video' && t !== 'Private video') titles[v] = (a ? a + ' — ' : '') + t;
+        });
         page = j.nextPageToken || '';
       } while (page && ids.length < 5000);
-      if (ids.length) return ids;
+      if (ok && ids.length) { S.plTitles[list] = titles; return ids; }   // неполный список (ошибка на середине) не считаем
     } catch (e) { console.warn('playlist api', e); }
   }
   return fetchPlaylistIdsViaPlayer(list);
@@ -1019,6 +1031,43 @@ async function fetchTitle(vid) {
    Каждая строка — событие с локальным временем ПК (ISO + часовой пояс) и позицией в треке (pos, сек).
    play — трек начал звучать; pause/resume — пауза; sync — после подвисания; end — доиграл; stop — оборван (скип и т.п.);
    session — плеер запущен заново (предыдущий трек к этому моменту уже не звучит); vol — громкость. */
+/* Лог плейлистов: при запуске плеера (один раз) проверяем каждый плейлист из настроек и сохраняем
+   его актуальный полный список треков с названиями. Нужен, чтобы восстановить плейлист, если его удалили
+   на YouTube. Если плейлист не загрузился (удалён/закрыт), старая запись не трогается. */
+function recordPlaylist(id, name, ids) {
+  if (!id || !ids || !ids.length) return;
+  const all = ls.get('plLog', {}) || {};
+  const old = all[id] || {}, titles = {};
+  const logT = {}; ls.get('log', []).forEach(x => { if (x.vid && x.title) logT[x.vid] = (x.author ? x.author + ' — ' : '') + x.title; });
+  ids.forEach(v => { const t = S.plTitles[id]?.[v] || old.titles?.[v] || logT[v]; if (t) titles[v] = t; });
+  all[id] = { name: name || old.name || '', checked: isoLocal(Date.now()), ids, titles };
+  ls.set('plLog', all);
+}
+// Один раз при запуске: проверить все плейлисты из настроек (без ключа YouTube API — только активный)
+async function snapshotPlaylists() {
+  for (const pl of S.pls) {
+    if (pl.id === S.pl?.id) continue;                  // активный уже записан при загрузке
+    if (!S.ytKey) continue;
+    recordPlaylist(pl.id, pl.n, await fetchPlaylistIds(pl.id));
+  }
+}
+function exportPlaylists() {
+  const st = ls.get('bgState', {}) || {}, plog = ls.get('plLog', {}) || {}, pls = (ls.get('setup', {}).pls) || [];
+  const logT = {}; ls.get('log', []).forEach(e => { if (e.vid && e.title) logT[e.vid] = (e.author ? e.author + ' — ' : '') + e.title; });
+  const out = [];
+  for (const id of new Set([...Object.keys(plog), ...Object.keys(st)])) {
+    const L = plog[id], B = st[id];
+    const order = L?.ids || (B && Array.isArray(B.order) ? B.order : null);
+    if (!order || !order.length) continue;
+    out.push({
+      playlist: (pls.find(x => x.id === id) || {}).n || L?.name || '', id, url: 'https://music.youtube.com/playlist?list=' + id,
+      count: order.length, checked: L?.checked || '',
+      tracks: order.map(v => { const t = L?.titles?.[v] || logT[v]; return t ? { vid: v, title: t } : { vid: v }; }),
+    });
+  }
+  return { out, text: JSON.stringify({ app: 'iLen1n obs-music', kind: 'playlist-log', exported: isoLocal(Date.now()), playlists: out }, null, 1) };
+}
+
 const LOG_MAX = 8000;
 function isoLocal(ms) {
   const d = new Date(ms), off = -d.getTimezoneOffset(), p = (n, l = 2) => String(Math.abs(n)).padStart(l, '0');
