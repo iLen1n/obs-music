@@ -150,7 +150,7 @@
       <p id="s-bginfo" style="margin-bottom:0"></p>
       <textarea id="s-bgtext" readonly style="display:none;margin-top:8px"></textarea>
     </div>
-    <p><small style="opacity:.6">версия 14 · плеер: #obs</small></p>
+    <p><small style="opacity:.6">версия 15 · плеер: #obs</small></p>
     <div id="s-done">
       <p><b>Плеер в OBS:</b> Источник → Браузер, адрес <code>https://ilen1n.github.io/obs-music/#obs</code>, ширина 500, высота 400, включите «Управлять звуком через OBS». Адрес постоянный — менять его не нужно. Всё, что вы сохраните здесь, плеер применит сам через пару секунд.</p>
     </div>
@@ -453,6 +453,7 @@ const ERR_TEXT = { 2: 'неверная ссылка', 5: 'ошибка плее
 async function playerMode() {
   $('overlay').style.display = 'block';
   if (hashParams.get('video') === '1') $('ytwrap').classList.add('show');
+  migratePlaylists();
   const cfg = ls.get('setup', {}), auth = ls.get('auth', null);
   if (!cfg.pls) warn('Плеер не видит настроек. Если вы сохраняли их в док-панели, значит, OBS хранит данные панели и источника раздельно. Настройте прямо здесь: правой кнопкой по источнику → «Взаимодействовать» → наведите мышь в правый верхний угол → ⚙.');
   S.pls = cfg.pls || [];
@@ -1031,6 +1032,23 @@ async function fetchTitle(vid) {
    Каждая строка — событие с локальным временем ПК (ISO + часовой пояс) и позицией в треке (pos, сек).
    play — трек начал звучать; pause/resume — пауза; sync — после подвисания; end — доиграл; stop — оборван (скип и т.п.);
    session — плеер запущен заново (предыдущий трек к этому моменту уже не звучит); vol — громкость. */
+/* Замена удалённых плейлистов на восстановленные: настройки, место в круге и лог переезжают на новый ID. */
+const PL_MOVED = {
+  'PLYYYx7hlIuXI': 'PLdFNgK0KQbLA',   // «Рус. Большой» удалён 17.12.2026, восстановлен как «Русские лайки — все»
+};
+function migratePlaylists() {
+  const cfg = ls.get('setup', null);
+  let changed = false;
+  if (cfg && Array.isArray(cfg.pls)) cfg.pls.forEach(p => { if (PL_MOVED[p.id]) { p.id = PL_MOVED[p.id]; changed = true; } });
+  if (changed) ls.set('setup', cfg);
+  const ap = ls.get('activePl', null); if (PL_MOVED[ap]) ls.set('activePl', PL_MOVED[ap]);
+  for (const key of ['bgState', 'plLog']) {
+    const all = ls.get(key, null); if (!all) continue; let ch = false;
+    for (const [from, to] of Object.entries(PL_MOVED)) if (all[from] && !all[to]) { all[to] = all[from]; ch = true; }   // старую запись оставляем как резерв
+    if (ch) ls.set(key, all);
+  }
+}
+
 /* Лог плейлистов: при запуске плеера (один раз) проверяем каждый плейлист из настроек и сохраняем
    его актуальный полный список треков с названиями. Плюс резерв: копии за 2 предыдущих дня, когда
    запускался OBS (если за день было несколько запусков — берётся последний). Если плейлист не загрузился
