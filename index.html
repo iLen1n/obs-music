@@ -168,7 +168,7 @@
       <p id="s-bginfo" style="margin-bottom:0"></p>
       <textarea id="s-bgtext" readonly style="display:none;margin-top:8px"></textarea>
     </div>
-    <p><small style="opacity:.6">версия 16 · плеер: #obs</small></p>
+    <p><small style="opacity:.6">версия 17 · плеер: #obs</small></p>
     <div id="s-done">
       <p><b>Плеер в OBS:</b> Источник → Браузер, адрес <code>https://ilen1n.github.io/obs-music/#obs</code>, ширина 500, высота 400, включите «Управлять звуком через OBS». Адрес постоянный — менять его не нужно. Всё, что вы сохраните здесь, плеер применит сам через пару секунд.</p>
     </div>
@@ -264,13 +264,13 @@ async function setupMode(embedded) {
     <div style="font-size:30px;font-weight:800;letter-spacing:4px;margin:6px 0;color:#d4b8ff">${esc(code)}</div>
     <small>${who === 'бот' ? 'Удобно в окне инкогнито или с телефона, где открыт аккаунт бота.' : ''} Страница ждёт подтверждения…</small>`);
   let botPolling = false;
-  const botGrant = async (scope, expectBot) => {
+  const botGrant = async (scopes, expectBot) => {
     if (botPolling) return;
     const cfg = collect(); if (!cfg) return;
     if (!cfg.botcid || !cfg.botsecret) return botMsg('<span class="err">Впишите Client ID и Client Secret приложения бота.</span>');
     ls.set('setup', cfg); botPolling = true;
     try {
-      const tok = await deviceLogin(cfg.botcid, botCodeBox(expectBot ? 'бот' : 'вы (стример)'), [scope], cfg.botsecret);
+      const tok = await deviceLogin(cfg.botcid, botCodeBox(expectBot ? 'бот' : 'вы (стример)'), scopes, cfg.botsecret);
       const v = await validate(tok.access_token);
       const botLogin = (cfg.botlogin || '').toLowerCase();
       if (expectBot && v.login !== botLogin) botMsg(`<span class="err">Вошли как ${esc(v.login)}, а нужен ${esc(botLogin)}. Повторите шаг 1 в окне, где открыт аккаунт бота.</span>`);
@@ -278,8 +278,8 @@ async function setupMode(embedded) {
     } catch (e) { botMsg(`<span class="err">${esc(e.message)}</span>`); }
     botPolling = false;
   };
-  $('s-botauth').onclick = () => botGrant('user:bot', true);
-  $('s-botchan').onclick = () => botGrant('channel:bot', false);
+  $('s-botauth').onclick = () => botGrant(['user:bot', 'user:write:chat'], true);
+  $('s-botchan').onclick = () => botGrant(['channel:bot'], false);
   $('s-bottest').onclick = async () => {
     const cfg = collect(); if (!cfg) return; ls.set('setup', cfg);
     const auth = ls.get('auth', null);
