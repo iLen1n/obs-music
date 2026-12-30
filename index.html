@@ -117,6 +117,24 @@
     <label>YouTube API key (необязательно — точнее проверка просмотров и длины)
       <input id="s-ytkey" placeholder="можно оставить пустым" autocomplete="off"></label>
     <p><small>Лимиты длины и просмотров не действуют на вас и модераторов.</small></p>
+    <div style="margin:14px 0;padding:12px;background:#0e0e14;border-radius:10px">
+      <b>🤖 Уведомления от бота</b><br>
+      <small>Сообщения о музыке пишет бот (Одри) и только в ваш чат: на совместном стриме у других стримеров их не видно. Нужно приложение бота на dev.twitch.tv с типом клиента «Конфиденциальный» и его секрет. Если поля пустые, сообщения пишутся от вас, а во время совместного чата не пишутся вовсе.</small>
+      <label>Логин бота
+        <input id="s-botlogin" value="odri_theyork" autocomplete="off"></label>
+      <div class="row">
+        <div><label>Client ID приложения бота
+          <input id="s-botcid" autocomplete="off"></label></div>
+        <div><label>Client Secret
+          <input id="s-botsecret" type="password" autocomplete="off"></label></div>
+      </div>
+      <div class="btns">
+        <button type="button" id="s-botauth">1. Подключить бота</button>
+        <button type="button" id="s-botchan">2. Разрешить боту мой чат</button>
+        <button type="button" id="s-bottest">Проверить</button>
+      </div>
+      <p id="s-botstatus"><small>Шаг 1 — войти как бот и разрешить ему писать в чатах. Шаг 2 — вы разрешаете боту свой канал (не нужен, если бот у вас модератор).</small></p>
+    </div>
     <div class="btns">
       <button id="s-save">💾 Сохранить</button>
       <button id="s-login">Войти через Twitch</button>
@@ -150,7 +168,7 @@
       <p id="s-bginfo" style="margin-bottom:0"></p>
       <textarea id="s-bgtext" readonly style="display:none;margin-top:8px"></textarea>
     </div>
-    <p><small style="opacity:.6">версия 15 · плеер: #obs</small></p>
+    <p><small style="opacity:.6">версия 16 · плеер: #obs</small></p>
     <div id="s-done">
       <p><b>Плеер в OBS:</b> Источник → Браузер, адрес <code>https://ilen1n.github.io/obs-music/#obs</code>, ширина 500, высота 400, включите «Управлять звуком через OBS». Адрес постоянный — менять его не нужно. Всё, что вы сохраните здесь, плеер применит сам через пару секунд.</p>
     </div>
@@ -190,7 +208,7 @@ async function setupMode(embedded) {
   if (!embedded) $('setup').style.display = 'block';
   $('s-redirect').textContent = PAGE;
   const saved = ls.get('setup', {});
-  const KEYS = ['client', 'title', 'cost', 'utitle', 'ucost', 'stitle', 'scost', 'max', 'views', 'ytkey', 'per', 'vol'];
+  const KEYS = ['client', 'title', 'cost', 'utitle', 'ucost', 'stitle', 'scost', 'max', 'views', 'ytkey', 'per', 'vol', 'botlogin', 'botcid', 'botsecret'];
   for (const k of KEYS) if (saved[k] != null) $('s-' + k).value = saved[k];
   const addRow = (n = '', link = '', def = false) => {
     const d = document.createElement('div'); d.className = 'plrow';
@@ -238,6 +256,40 @@ async function setupMode(embedded) {
     ls.set('setup', cfg);
     const plInfo = `Плейлистов: ${cfg.pls.length} (${cfg.pls.map(x => '«' + esc(x.n) + '»').join(', ')}).`;
     savedMsg(`✅ Сохранено. ${plInfo} ${ls.get('auth', null) ? 'Плеер применит настройки через пару секунд.' : 'Теперь войдите через Twitch.'}`);
+  };
+
+  // ---- бот: разовые разрешения по коду (сам ключ не хранится — бот пишет ключом приложения)
+  const botMsg = (html) => { $('s-botstatus').innerHTML = html; };
+  const botCodeBox = (who) => (code, uri) => botMsg(`<span style="font-size:16px">Откройте <a href="${esc(uri)}" target="_blank" style="color:#d4b8ff"><b>twitch.tv/activate</b></a>, войдя как <b>${esc(who)}</b>, и введите код:</span>
+    <div style="font-size:30px;font-weight:800;letter-spacing:4px;margin:6px 0;color:#d4b8ff">${esc(code)}</div>
+    <small>${who === 'бот' ? 'Удобно в окне инкогнито или с телефона, где открыт аккаунт бота.' : ''} Страница ждёт подтверждения…</small>`);
+  let botPolling = false;
+  const botGrant = async (scope, expectBot) => {
+    if (botPolling) return;
+    const cfg = collect(); if (!cfg) return;
+    if (!cfg.botcid || !cfg.botsecret) return botMsg('<span class="err">Впишите Client ID и Client Secret приложения бота.</span>');
+    ls.set('setup', cfg); botPolling = true;
+    try {
+      const tok = await deviceLogin(cfg.botcid, botCodeBox(expectBot ? 'бот' : 'вы (стример)'), [scope], cfg.botsecret);
+      const v = await validate(tok.access_token);
+      const botLogin = (cfg.botlogin || '').toLowerCase();
+      if (expectBot && v.login !== botLogin) botMsg(`<span class="err">Вошли как ${esc(v.login)}, а нужен ${esc(botLogin)}. Повторите шаг 1 в окне, где открыт аккаунт бота.</span>`);
+      else botMsg(`<span class="ok">✅ ${expectBot ? 'Бот ' + esc(v.login) + ' подключён.' : 'Канал ' + esc(v.login) + ' разрешил боту писать.'}</span> ${expectBot ? 'Теперь шаг 2 (или сделайте бота модератором).' : 'Нажмите «Проверить».'}`);
+    } catch (e) { botMsg(`<span class="err">${esc(e.message)}</span>`); }
+    botPolling = false;
+  };
+  $('s-botauth').onclick = () => botGrant('user:bot', true);
+  $('s-botchan').onclick = () => botGrant('channel:bot', false);
+  $('s-bottest').onclick = async () => {
+    const cfg = collect(); if (!cfg) return; ls.set('setup', cfg);
+    const auth = ls.get('auth', null);
+    if (!auth) return botMsg('<span class="err">Сначала войдите через Twitch (кнопка ниже).</span>');
+    try {
+      const v = await validate(await refreshAccessOnce(auth));
+      const bot = makeBot(cfg); if (!bot) return botMsg('<span class="err">Не заполнены поля бота.</span>');
+      await bot.send(v.user_id, '🎵 Проверка: уведомления о музыке теперь пишу я.');
+      botMsg('<span class="ok">✅ Бот написал в ваш чат.</span> Плеер в OBS переключится на бота сам через пару секунд.');
+    } catch (e) { botMsg(`<span class="err">Не получилось: ${esc(e.message)}</span>`); }
   };
 
   $('s-yt').onclick = () => { location.href = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=' + encodeURIComponent('https://www.youtube.com/'); };
@@ -330,8 +382,8 @@ async function setupMode(embedded) {
 }
 
 // Вход через Twitch по коду (Device Code Flow) — даёт ключ продления
-async function deviceLogin(clientId, showCode) {
-  const r = await fetch('https://id.twitch.tv/oauth2/device', { method: 'POST', body: new URLSearchParams({ client_id: clientId, scopes: SCOPES.join(' ') }) });
+async function deviceLogin(clientId, showCode, scopes = SCOPES, secret) {
+  const r = await fetch('https://id.twitch.tv/oauth2/device', { method: 'POST', body: new URLSearchParams({ client_id: clientId, scopes: scopes.join(' ') }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.message || 'Twitch не принял Client ID. Проверьте, что тип клиента — «виден всем».');
   showCode(d.user_code, d.verification_uri);
@@ -339,7 +391,7 @@ async function deviceLogin(clientId, showCode) {
   const until = Date.now() + (d.expires_in || 1800) * 1000;
   while (Date.now() < until) {
     await new Promise(res => setTimeout(res, interval));
-    const { ok, j } = await oauthToken({ client_id: clientId, scopes: SCOPES.join(' '), device_code: d.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
+    const { ok, j } = await oauthToken({ client_id: clientId, ...(secret ? { client_secret: secret } : {}), scopes: scopes.join(' '), device_code: d.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
     if (ok) return j;
     const m = (j.message || '').toLowerCase();
     if (m.includes('pending')) continue;
@@ -427,6 +479,41 @@ function refreshAccess() {
   return AUTH.busy;
 }
 
+// Разовое продление ключа стримера для страницы настроек (не трогает цепочку плеера, если плеер уже работает в этой же странице)
+async function refreshAccessOnce(auth) {
+  if (AUTH.access && AUTH.cid === auth.cid) return AUTH.access;
+  AUTH.cid = auth.cid; AUTH.refresh = auth.refresh;
+  return refreshAccess();
+}
+
+// Бот пишет ключом приложения (App Access Token): у сообщения значок «Чат-бот», и только такие сообщения
+// можно оставить в своём чате во время совместного чата (for_source_only). Бот один раз даёт приложению user:bot,
+// а канал — channel:bot или модератора боту.
+function makeBot(cfg) {
+  if (!cfg.botcid || !cfg.botsecret || !cfg.botlogin) return null;
+  const B = { token: null, busy: null, id: null, login: cfg.botlogin.toLowerCase() };
+  const appToken = (force) => {
+    if (B.token && !force) return Promise.resolve(B.token);
+    if (B.busy) return B.busy;
+    B.busy = oauthToken({ client_id: cfg.botcid, client_secret: cfg.botsecret, grant_type: 'client_credentials' })
+      .then(({ ok, j }) => { if (!ok) throw new Error('ключ приложения бота: ' + (j.message || 'проверьте Client ID и Secret')); return (B.token = j.access_token); })
+      .finally(() => { B.busy = null; });
+    return B.busy;
+  };
+  const api = twitchApi(() => B.token, cfg.botcid, () => appToken(true));
+  B.send = async (broadcasterId, message) => {
+    await appToken();
+    if (!B.id) {
+      const u = (await api('GET', 'users?login=' + encodeURIComponent(B.login))).data?.[0];
+      if (!u) throw new Error(`нет такого аккаунта: ${B.login}`);
+      B.id = u.id;
+    }
+    const r = (await api('POST', 'chat/messages', { broadcaster_id: broadcasterId, sender_id: B.id, message, for_source_only: true })).data?.[0];
+    if (r && r.is_sent === false) throw new Error(r.drop_reason?.message || 'Twitch не пропустил сообщение');
+  };
+  return B;
+}
+
 /* =========================================================
    РЕЖИМ ПЛЕЕРА
    ========================================================= */
@@ -446,6 +533,8 @@ const S = {
   paused: ls.get('paused', {}),      // {orders: bool, skip: bool} — приём заказов / скипа на паузе
   lastCmd: Math.max(0, ...ls.get('cmds', []).map(x => x.id)),   // команды из панели, старые не повторяем
   seen: new Set(),                   // ID сообщений EventSub — Twitch иногда присылает одно событие дважды
+  bot: null, botWarned: false,       // бот для сообщений в чат (makeBot)
+  shared: { at: 0, on: false },      // идёт ли совместный чат (проверка раз в минуту)
 };
 const BAD_VIDEO = [100, 101, 150];   // удалено / запрещено к встраиванию — повторять бесполезно
 const ERR_TEXT = { 2: 'неверная ссылка', 5: 'ошибка плеера', 100: 'видео удалено или скрыто', 101: 'запрещено к встраиванию', 150: 'запрещено к встраиванию', timeout: 'не загрузилось', early: 'оборвалось в начале' };
@@ -463,6 +552,7 @@ async function playerMode() {
   S.minViews = cfg.views !== undefined && cfg.views !== '' ? parseInt(cfg.views) || 0 : 10000;
   S.ytKey = cfg.ytkey || '';
   S.perUser = parseInt(cfg.per) || 2;
+  S.bot = makeBot(cfg);
   S.volume = ls.get('vol', parseInt(cfg.vol) || 40);
   musicLog('session', { vol: S.volume });             // плеер (OBS) запущен — всё, что играло до этого, уже не играет
 
@@ -755,6 +845,8 @@ async function resolveRedemption(r, ok) {
 
 /* ---------- команды чата ---------- */
 function onChat(ev) {
+  // в совместном чате приходят и сообщения из чатов других стримеров — их команды не выполняем
+  if (ev.source_broadcaster_user_id && ev.source_broadcaster_user_id !== S.me.id) return;
   const text = (ev.message?.text || '').trim();
   if (!text.startsWith('!')) return;
   const [cmd, ...rest] = text.split(/\s+/); const arg = rest.join(' ');
@@ -835,9 +927,28 @@ async function switchPlaylist(pl) {
 }
 
 let sayBusy = Promise.resolve();
+// Совместный чат: сообщения от имени стримера попали бы и в чаты других стримеров
+async function inSharedChat() {
+  if (Date.now() - S.shared.at < 60 * 1000) return S.shared.on;
+  try { S.shared.on = !!(await S.tw('GET', `shared_chat/session?broadcaster_id=${S.me.id}`)).data?.length; }
+  catch (e) { console.warn('shared', e); }
+  S.shared.at = Date.now();
+  return S.shared.on;
+}
 function say(message) {
   if (!S.tw) return;
-  sayBusy = sayBusy.then(() => S.tw('POST', 'chat/messages', { broadcaster_id: S.me.id, sender_id: S.me.id, message: message.slice(0, 480) }).catch(e => console.warn('chat', e)));
+  const msg = message.slice(0, 480);
+  sayBusy = sayBusy.then(async () => {
+    if (S.bot) {
+      try { await S.bot.send(S.me.id, msg); S.botWarned = false; return; }
+      catch (e) {
+        console.warn('bot', e);
+        if (!S.botWarned) { S.botWarned = true; warn('Бот не смог написать в чат: ' + e.message + '. Пока пишу от вашего имени (но не во время совместного чата).'); }
+      }
+    }
+    if (await inSharedChat()) return;               // в совместном чате от стримера не пишем — уйдёт другим стримерам
+    await S.tw('POST', 'chat/messages', { broadcaster_id: S.me.id, sender_id: S.me.id, message: msg });
+  }).catch(e => console.warn('chat', e));
 }
 
 /* ---------- блокировка треков ---------- */
