@@ -679,7 +679,7 @@ function trackFailed(c, reason) {
       S.queue.unshift({ ...c.item, retried: true }); saveQueue();
     } else {
       refund(c);
-      say(`@${c.user}, трек не проигрывается (${ERR_TEXT[reason] || 'ошибка ' + reason}) — баллы вернул.`);
+      say(`@${c.user}, трек не играет (${ERR_TEXT[reason] || 'ошибка ' + reason}), баллы вернула`);
     }
   } else if (!c.redemptionId && fatal) {
     dropFromBg(v => v === c.vid);                       // выкидываем битый трек из фона
@@ -711,12 +711,8 @@ function onState(e) {
     if (S.current.redemptionId) {
       if (!S.current.priv && dur > S.maxSec + 5) {
         refund(S.current);
-        say(`@${S.current.user}, трек длиннее ${Math.round(S.maxSec / 60)} мин — баллы вернул.`);
+        say(`@${S.current.user}, трек длиннее ${Math.round(S.maxSec / 60)} мин, баллы вернула`);
         return next();
-      }
-      if (!S.current.retried) {
-        const d = S.player.getVideoData();
-        say(`▶️ Сейчас играет заказ от @${S.current.user}: ${d.title}`);
       }
     }
     logTrackStart(S.current, dur);
@@ -787,36 +783,36 @@ async function onRedemption(ev) {
 
   if (rid === S.rs) {                                   // ---- скип (при любой неудаче баллы возвращаются)
     const cur = S.current;
-    if (S.paused.skip) { resolveRedemption(r, false); return say(`@${user}, скип сейчас на паузе — баллы вернул.`); }
-    if (!cur || !S.ready) { resolveRedemption(r, false); return say(`@${user}, сейчас ничего не играет — баллы вернул.`); }
-    if (isStreamerTrack(cur) && ev.user_id !== S.me?.id) { resolveRedemption(r, false); return say(`@${user}, трек, который заказал стример, скипнуть нельзя — баллы вернул.`); }
-    if (Date.now() - S.lastSkipAt < 4000) { resolveRedemption(r, false); return say(`@${user}, этот трек уже скипнули — баллы вернул.`); }
+    if (S.paused.skip) { resolveRedemption(r, false); return say(`@${user}, скип на паузе, баллы вернула`); }
+    if (!cur || !S.ready) { resolveRedemption(r, false); return say(`@${user}, ничего не играет, баллы вернула`); }
+    if (isStreamerTrack(cur) && ev.user_id !== S.me?.id) { resolveRedemption(r, false); return say(`@${user}, трек стримера не скипнуть, баллы вернула`); }
+    if (Date.now() - S.lastSkipAt < 4000) { resolveRedemption(r, false); return say(`@${user}, трек уже скипнули, баллы вернула`); }
     resolveRedemption(r, true);
     const t = cleanTitle(S.player.getVideoData()?.title || '');
-    say(`⏭️ @${user} скипнул трек${t ? ': ' + t : ''}`);
+    say(`⏭️ @${user} скипнул${t ? ': ' + shortTitle(t) : ' трек'}`);
     S.lastSkipAt = Date.now();
     return next();
   }
 
   const urgent = rid === S.ru;                          // ---- заказ / срочный заказ
-  if (S.paused.orders && ev.user_id !== S.me?.id) { resolveRedemption(r, false); return say(`@${user}, приём заказов сейчас на паузе — баллы вернул.`); }
+  if (S.paused.orders && ev.user_id !== S.me?.id) { resolveRedemption(r, false); return say(`@${user}, заказы на паузе, баллы вернула`); }
   const vid = extractVideoId((ev.user_input || '').trim());
-  if (!vid) { resolveRedemption(r, false); return say(`@${user}, нужна ссылка на YouTube или YouTube Music — баллы вернул.`); }
-  if (isBlocked(vid)) { resolveRedemption(r, false); return say(`@${user}, этот трек заблокирован — баллы вернул.`); }
+  if (!vid) { resolveRedemption(r, false); return say(`@${user}, нужна ссылка на YouTube, баллы вернула`); }
+  if (isBlocked(vid)) { resolveRedemption(r, false); return say(`@${user}, трек заблокирован, баллы вернула`); }
   const priv = isPrivileged(ev.user_id);
   if (ev.user_id !== S.me?.id && S.queue.filter(q => q.userId === ev.user_id).length >= S.perUser) {   // у стримера лимита нет
-    resolveRedemption(r, false); return say(`@${user}, у тебя уже ${S.perUser} трека в очереди — баллы вернул, закажи чуть позже.`);
+    resolveRedemption(r, false); return say(`@${user}, твоих треков в очереди уже ${S.perUser}, баллы вернула`);
   }
   if (S.queue.some(q => q.vid === vid) || (S.current && S.current.vid === vid)) {
-    resolveRedemption(r, false); return say(`@${user}, этот трек уже в очереди — баллы вернул.`);
+    resolveRedemption(r, false); return say(`@${user}, трек уже в очереди, баллы вернула`);
   }
   if (!priv) {
     const info = await getVideoInfo(vid);
     if (info.views != null && info.views < S.minViews) {
-      resolveRedemption(r, false); return say(`@${user}, у видео меньше ${S.minViews.toLocaleString('ru')} просмотров — баллы вернул.`);
+      resolveRedemption(r, false); return say(`@${user}, меньше ${S.minViews.toLocaleString('ru')} просмотров, баллы вернула`);
     }
     if (info.duration != null && info.duration > S.maxSec + 5) {
-      resolveRedemption(r, false); return say(`@${user}, трек длиннее ${Math.round(S.maxSec / 60)} мин — баллы вернул.`);
+      resolveRedemption(r, false); return say(`@${user}, трек длиннее ${Math.round(S.maxSec / 60)} мин, баллы вернула`);
     }
   }
   const title = await fetchTitle(vid);
@@ -826,13 +822,11 @@ async function onRedemption(ev) {
     S.queue.splice(pos < 0 ? S.queue.length : pos, 0, item);
   } else S.queue.push(item);
   saveQueue(); renderQueue();
-  const place = S.queue.indexOf(item) + 1;
   if (!S.current || !S.current.redemptionId) {          // играет фон (или тишина) — любой заказ включаем сразу
-    say(`${urgent ? '🚨 ' : ''}@${user}, ${urgent ? 'срочный заказ' : 'заказ'}: ${title || vid} — включаю!`);
+    say(`${urgent ? '🚨' : '▶️'} @${user}: ${shortTitle(title) || 'трек'}`);
     return next();
   }
-  say(urgent ? `🚨 @${user}, срочный заказ: ${title || vid} — ${place === 1 ? 'следующий после текущего трека' : 'в срочной очереди ' + place + '-м'}.`
-             : `@${user}, добавил: ${title || vid} — в очереди ${place}-м.`);
+  say(`${urgent ? '🚨' : '➕'} @${user}: ${shortTitle(title) || 'трек'}`);
 }
 
 async function resolveRedemption(r, ok) {
@@ -860,13 +854,13 @@ function onChat(ev) {
   switch (cmd.toLowerCase()) {
     case '!song': case '!трек': {
       const d = S.player?.getVideoData?.() || {};
-      return say(d.title ? `🎵 ${d.title} — https://youtu.be/${S.current.vid}` : 'Сейчас ничего не играет');
+      return say(d.title ? `🎵 ${shortTitle(d.title)} https://youtu.be/${S.current.vid}` : 'Сейчас ничего не играет');
     }
     case '!queue': case '!очередь':
-      return say(S.queue.length ? 'Очередь: ' + S.queue.slice(0, 5).map((q, i) => `${i + 1}) ${q.title || q.vid} (${q.user})`).join(' | ') : 'Очередь пуста, играет плейлист стримера.');
+      return say(S.queue.length ? 'Очередь: ' + S.queue.slice(0, 5).map((q, i) => `${i + 1}) ${shortTitle(q.title, 40) || q.vid} (${q.user})`).join(' | ') : 'Очередь пуста');
     case '!skip': case '!скип':
       if (!isMod || !S.current) return;
-      if (isStreamerTrack(S.current) && !isStreamer) return say(`@${who}, трек, который заказал стример, скипать нельзя.`);
+      if (isStreamerTrack(S.current) && !isStreamer) return say(`@${who}, трек стримера не скипнуть`);
       if (Date.now() - S.lastSkipAt < 4000) return;    // два мода написали !скип одновременно — скипаем один трек
       S.lastSkipAt = Date.now();
       return next();
@@ -880,10 +874,10 @@ function onChat(ev) {
     case '!play': case '!плей': if (isMod) S.player?.playVideo(); return;
     case '!playlist': case '!плейлист': {
       const names = S.pls.map(x => x.n).join(', ');
-      if (!arg || !isMod) return say(`Сейчас играет плейлист «${S.pl?.n || '—'}». ${isMod ? 'Доступны: ' + names : ''}`.trim());
+      if (!arg || !isMod) return say(`🎶 «${S.pl?.n || '—'}»${isMod ? '. Есть: ' + names : ''}`);
       const a = arg.toLowerCase();
       const found = S.pls.find(x => x.n.toLowerCase() === a) || S.pls.find(x => x.n.toLowerCase().startsWith(a)) || S.pls.find(x => x.n.toLowerCase().includes(a));
-      if (!found) return say(`Не нашёл плейлист «${arg}». Доступны: ${names}`);
+      if (!found) return say(`Нет плейлиста «${arg}». Есть: ${names}`);
       return switchPlaylist(found);
     }
     case '!block': case '!блок': {
@@ -900,20 +894,20 @@ function onChat(ev) {
     }
     case '!blocklist': case '!блоклист':
       if (!isMod) return;
-      return say(S.blocked.length ? 'Заблокированы: ' + S.blocked.slice(0, 8).map((b, i) => `${i + 1}) ${b.title || b.vid}`).join(' | ') : 'Заблокированных треков нет.');
+      return say(S.blocked.length ? 'Заблокированы: ' + S.blocked.slice(0, 8).map((b, i) => `${i + 1}) ${shortTitle(b.title, 40) || b.vid}`).join(' | ') : 'Заблокированных треков нет.');
     case '!orders': case '!заказы':
       if (!isMod) return;
-      if (!arg) return say(`Приём заказов ${S.paused.orders ? '⏸ на паузе' : '▶️ открыт'}. Скип ${S.paused.skip ? '⏸ на паузе' : '▶️ работает'}.`);
+      if (!arg) return say(`Заказы ${S.paused.orders ? '⏸' : '▶️'} Скип ${S.paused.skip ? '⏸' : '▶️'}`);
       return setPause('orders', parseOnOff(arg, !S.paused.orders));
     case '!skips': case '!скипы':
       if (!isMod) return;
-      if (!arg) return say(`Скип ${S.paused.skip ? '⏸ на паузе' : '▶️ работает'}.`);
+      if (!arg) return say(`Скип ${S.paused.skip ? '⏸ на паузе' : '▶️ работает'}`);
       return setPause('skip', parseOnOff(arg, !S.paused.skip));
     case '!clearqueue': case '!очистить':
       if (!isMod) return;
       if (isStreamer) { S.queue.forEach(q => resolveRedemption(q, false)); S.queue = []; }
       else { S.queue.filter(q => !isStreamerTrack(q)).forEach(q => resolveRedemption(q, false)); S.queue = S.queue.filter(isStreamerTrack); }   // заказы стримера мод не трогает
-      saveQueue(); renderQueue(); return say('Очередь очищена, баллы вернул.');
+      saveQueue(); renderQueue(); return say('Очередь очищена, баллы вернула');
   }
 }
 
@@ -922,7 +916,7 @@ async function switchPlaylist(pl) {
   if (!ids.length) return say(`Плейлист «${pl.n}» не загрузился — проверьте, что он «по ссылке» или открытый.`);
   S.pl = pl; ls.set('activePl', pl.id);
   setBg(pl.id, ids);
-  say(`🎶 Фоновый плейлист: «${pl.n}» (${ids.length} треков)`);
+  say(`🎶 Плейлист «${pl.n}»`);
   if (!S.current || !S.current.redemptionId) next();   // заказы не прерываем
 }
 
@@ -934,6 +928,11 @@ async function inSharedChat() {
   catch (e) { console.warn('shared', e); }
   S.shared.at = Date.now();
   return S.shared.on;
+}
+// Название для чата: без «(Official Video)» и не длиннее max символов
+function shortTitle(t, max = 60) {
+  const a = [...cleanTitle(t || '')];
+  return a.length > max ? a.slice(0, max - 1).join('').trimEnd() + '…' : a.join('');
 }
 function say(message) {
   if (!S.tw) return;
@@ -955,7 +954,7 @@ function say(message) {
 function isBlocked(vid) { return S.blocked.some(b => b.vid === vid); }
 async function blockTrack(vid, who, byStreamer) {
   const cur = S.current && S.current.vid === vid ? S.current : null;
-  if (cur && isStreamerTrack(cur) && !byStreamer) return say(`@${who}, трек, который заказал стример, блокировать нельзя.`);
+  if (cur && isStreamerTrack(cur) && !byStreamer) return say(`@${who}, трек стримера не заблокировать`);
   if (isBlocked(vid)) return say('Этот трек уже заблокирован.');
   let title = '';
   if (cur) title = cleanTitle(S.player.getVideoData()?.title || cur.title || '');
@@ -966,14 +965,14 @@ async function blockTrack(vid, who, byStreamer) {
   const removed = S.queue.filter(q => q.vid === vid && (byStreamer || !isStreamerTrack(q)));
   removed.forEach(q => resolveRedemption(q, true));
   S.queue = S.queue.filter(q => !removed.includes(q)); saveQueue(); renderQueue();
-  say(`🚫 Трек заблокирован${title ? ': ' + title : ''}. Заказать его больше нельзя.`);
+  say(`🚫 Заблокирован${title ? ': ' + shortTitle(title) : ' трек'}`);
   if (cur) next();
 }
 function unblockTrack(vid) {
   const b = S.blocked.find(x => x.vid === vid);
   if (!b) return say('Этот трек не заблокирован.');
   S.blocked = S.blocked.filter(x => x.vid !== vid); ls.set('blocked', S.blocked);
-  say(`✅ Трек разблокирован${b.title ? ': ' + b.title : ''}.`);
+  say(`✅ Разблокирован${b.title ? ': ' + shortTitle(b.title) : ' трек'}`);
 }
 
 /* ---------- пауза приёма заказов / скипа ---------- */
@@ -989,8 +988,8 @@ async function setPause(kind, on) {
   for (const id of ids) if (S.tw && id) {               // ставим на паузу саму награду — зрители её не нажмут
     try { await S.tw('PATCH', `channel_points/custom_rewards?broadcaster_id=${S.me.id}&id=${id}`, { is_paused: !!on }); } catch (e) { console.warn('pause', e); }
   }
-  say(kind === 'orders' ? (on ? '⏸ Приём заказов музыки на паузе.' : '▶️ Приём заказов музыки снова открыт!')
-                        : (on ? '⏸ Скип музыки на паузе.' : '▶️ Скип музыки снова работает!'));
+  say(kind === 'orders' ? (on ? '⏸ Заказы музыки на паузе' : '▶️ Заказы музыки открыты')
+                        : (on ? '⏸ Скип на паузе' : '▶️ Скип работает'));
   publishLive();
 }
 
